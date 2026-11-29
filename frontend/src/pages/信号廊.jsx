@@ -38,6 +38,7 @@ export default function 信号廊() {
           { key: "令号", title: "令号" },
           { key: "目标进程号", title: "目标进程号" },
           { key: "信号名", title: "信号名" },
+          { key: "signo", title: "signo", render: (r) => r.signo || "—" },
           { key: "状态", title: "状态" },
           { key: "投递时", title: "投递时" },
           { key: "说明", title: "说明", render: (r) => r.说明 || "—" },

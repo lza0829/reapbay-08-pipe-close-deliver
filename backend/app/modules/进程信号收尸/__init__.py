@@ -248,9 +248,11 @@ def 总览(c: sqlite3.Connection) -> dict:
 
 def 演示复位(c: sqlite3.Connection) -> dict:
     from app.seed import STUBS, 建表
+    from app.modules import 管道关闭投递
 
     c.executescript(建表)
     初始化(c)
+    管道关闭投递.初始化(c)
     if c.in_transaction:
         c.commit()
     for t in ("收尸账", "收割队列", "退出账", "信号廊"):
@@ -260,6 +262,7 @@ def 演示复位(c: sqlite3.Connection) -> dict:
         "UPDATE 进程树 SET 态='运行', 父进程号='', 更新时=? WHERE 进程号='1'",
         (现在(),),
     )
+    管道关闭投递.复位(c)
     for 名 in STUBS:
         c.execute("INSERT OR IGNORE INTO 空桩(名,状态) VALUES(?, '空桩')", (名,))
     c.commit()

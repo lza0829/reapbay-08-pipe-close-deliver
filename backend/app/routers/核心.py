@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.db import 连接, 预置目录
-from app.modules import 进程信号收尸
+from app.modules import 进程信号收尸, 管道关闭投递
 from app.seed import 现在
 
 api = APIRouter()
@@ -211,5 +211,147 @@ def 演示收割():
         return 进程信号收尸.收割僵尸(c, zpid)
     except 进程信号收尸.收尸异常 as e:
         raise HTTPException(409, str(e)) from e
+    finally:
+        c.close()
+
+
+# ============ 管道关闭投递 ============
+
+def _管错(e: 管道关闭投递.管道异常) -> HTTPException:
+    return HTTPException(409, {"错码": e.错码, "消息": str(e)})
+
+
+class 建管入(BaseModel):
+    管道号: str
+    目标进程号: str
+    写端进程号: str = ""
+    臂: str = 管道关闭投递.世代戳臂
+
+
+class 关管入(BaseModel):
+    管道号: str
+    源: str = "close"  # close / shutdown 同一条关闭路径
+    读端亦关: bool = False
+
+
+@api.get("/管道")
+def 列管道():
+    c = 连接()
+    try:
+        ids = [r["管道号"] for r in c.execute("SELECT 管道号 FROM 管道 ORDER BY 管道号")]
+        return [管道关闭投递.核验管道(c, p) for p in ids]
+    finally:
+        c.close()
+
+
+@api.post("/管道")
+def 建管口(body: 建管入):
+    c = 连接()
+    try:
+        return 管道关闭投递.建管(c, body.管道号, body.目标进程号, body.写端进程号, body.臂)
+    except 管道关闭投递.管道异常 as e:
+        raise _管错(e) from e
+    finally:
+        c.close()
+
+
+@api.post("/管道/关闭")
+def 关管口(body: 关管入):
+    c = 连接()
+    try:
+        return 管道关闭投递.关闭管道(c, body.管道号, body.源, 读端亦关=body.读端亦关)
+    except 管道关闭投递.管道异常 as e:
+        raise _管错(e) from e
+    finally:
+        c.close()
+
+
+@api.post("/管道/重开")
+def 重开口(body: 关管入):
+    c = 连接()
+    try:
+        return 管道关闭投递.重开管道(c, body.管道号)
+    except 管道关闭投递.管道异常 as e:
+        raise _管错(e) from e
+    finally:
+        c.close()
+
+
+@api.get("/pipe/close/{pipe}")
+def 管道关闭查询(pipe: str):
+    """指定查询口：回管道号、宣称、令号、证据形态、valid（错码 PIPE_GHOST）。"""
+    c = 连接()
+    try:
+        return 管道关闭投递.核验管道(c, pipe)
+    except 管道关闭投递.管道异常 as e:
+        raise _管错(e) from e
+    finally:
+        c.close()
+
+
+@api.get("/管道核验")
+def 管道核验口():
+    c = 连接()
+    try:
+        return 管道关闭投递.全量核验(c)
+    finally:
+        c.close()
+
+
+@api.get("/管道事件/{pipe}")
+def 管道事件口(pipe: str):
+    c = 连接()
+    try:
+        rows = [
+            行(r)
+            for r in c.execute(
+                "SELECT * FROM 管道事件 WHERE 管道号=? ORDER BY 世代, seq", (pipe,)
+            ).fetchall()
+        ]
+        return rows
+    finally:
+        c.close()
+
+
+class 故障入(BaseModel):
+    管道号: str
+    点: str  # 插令前 / 落臂后
+
+
+@api.post("/管道/故障")
+def 故障口(body: 故障入):
+    try:
+        管道关闭投递.装故障(body.管道号, body.点)
+    except 管道关闭投递.管道异常 as e:
+        raise _管错(e) from e
+    return {"ok": True, "管道号": body.管道号, "故障点": body.点}
+
+
+@api.post("/管道/清故障")
+def 清故障口(body: 故障入 | None = None):
+    管道关闭投递.清故障(body.管道号 if body else None)
+    return {"ok": True}
+
+
+@api.post("/管道/夹具/{name:path}")
+@api.post("/pipe/fixture/{name:path}")
+def 夹具口(name: str):
+    """从 fixtures/08-pipe-close-deliver/{name}.json 装载预置场景（支持臂子目录）。
+
+    路径参数名用 ASCII：Starlette 以参数名构造正则命名分组，中文名会使路由失配 404。
+    """
+    根 = (预置目录 / "08-pipe-close-deliver").resolve()
+    p = (根 / f"{name}.json").resolve()
+    if 根 not in p.parents or not p.exists():
+        raise HTTPException(404, f"夹具 {name} 不存在")
+    with p.open(encoding="utf-8") as f:
+        夹具 = json.load(f)
+    c = 连接()
+    try:
+        return 管道关闭投递.装夹具(c, 夹具)
+    except 管道关闭投递.管道异常 as e:
+        raise _管错(e) from e
+    except 进程信号收尸.收尸异常 as e:
+        raise HTTPException(409, {"错码": "PIPE_夹具", "消息": str(e)}) from e
     finally:
         c.close()
